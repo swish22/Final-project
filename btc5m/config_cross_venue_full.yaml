@@ -1,0 +1,39 @@
+paths:
+  index: ../bitcoin4_5_first17d_urls_and_format/bitcoin4_first17d_index.csv
+  parquet_dir: data/parquet
+  binance_um_perp_dir: data/binance_um_perp
+  output_dir: output/cross_venue_full
+workers: 6
+window:
+  day_lo: 0
+  day_hi: 12
+coin:
+  tick: 0.10
+  bbo_half_usd: 0.50
+  maker_fee_bps: 2.0
+  size: 0.01
+  inv_cap: 0.10
+  delta_s: 0
+  h_min_grid_usd:
+  - 10.0
+  kappa_grid:
+  - 0.0
+  gamma_grid:
+  - 0.0
+techniques:
+- name: local_mid
+  fair: local_mid
+  venues:
+  - binance_spot
+  - binance_perp
+polymarket:
+  model: market
+  h_min_grid:
+  - 0.01
+  - 0.02
+  size: 10
+  inv_cap: 100
+  delta_s: 0
+  tau_stop: 5
+  gamma: 0.0
+  kappa: 0.0
