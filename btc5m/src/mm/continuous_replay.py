@@ -32,6 +32,7 @@ class CoinSpec:
     tick: float
     bbo_half_usd: float
     maker_fee_bps: float = MAKER_FEE_BPS
+    min_edge_usd: float = 0.0
 
 
 def make_quoter(spec: CoinSpec) -> CoinQuoter:
@@ -82,8 +83,9 @@ def prepare_arrays(sec, mid, fair, sigma, delta_s, bbo_half):
     lag_mid = _lag(mid, d)
     lag_fair = _lag(fair, d)
     lag_sigma = _lag(sigma, d)
-    seen_bid = np.maximum(lag_mid - bbo_half, 1.0) * 1000
-    seen_ask = (lag_mid + bbo_half) * 1000
+    ok = np.isfinite(lag_mid)
+    seen_bid = np.where(ok, np.maximum(lag_mid - bbo_half, 1.0) * 1000, NONE)
+    seen_ask = np.where(ok, (lag_mid + bbo_half) * 1000, NONE)
     m = (np.asarray(mid, dtype=float) * 1000).astype(np.int64)
     hi_next = m[1 : n + 1]
     lo_next = m[1 : n + 1]
@@ -92,6 +94,7 @@ def prepare_arrays(sec, mid, fair, sigma, delta_s, bbo_half):
         "n": n,
         "t0": t0,
         "fair_m": fair_m.tolist(),
+        "local_m": (lag_mid * 1000).tolist(),
         "sigma": lag_sigma.tolist(),
         "seen_bid": np.round(seen_bid).astype(np.int64).tolist(),
         "seen_ask": np.round(seen_ask).astype(np.int64).tolist(),
@@ -101,12 +104,15 @@ def prepare_arrays(sec, mid, fair, sigma, delta_s, bbo_half):
     }
 
 
-def replay_coin(a, trades, quoter: CoinQuoter, maker_fee_bps: float, want_fills: bool = False):
+def replay_coin(a, trades, quoter: CoinQuoter, maker_fee_bps: float, want_fills: bool = False,
+                min_edge_usd: float = 0.0):
     n = a["n"]
     fair_m, sigma = a["fair_m"], a["sigma"]
     seen_bid, seen_ask = a["seen_bid"], a["seen_ask"]
     hi_mid, lo_mid, mid = a["hi_mid"], a["lo_mid"], a["mid"]
+    local_m = a.get("local_m") or fair_m
     quote = quoter.quote_mills
+    edge_m = float(min_edge_usd) * 1000.0
 
     cash = inventory = 0.0
     b_px, b_sz = NONE, 0.0
@@ -118,7 +124,10 @@ def replay_coin(a, trades, quoter: CoinQuoter, maker_fee_bps: float, want_fills:
     last_mid = mid[0] / 1000.0 if mid else 0.0
 
     for i in range(n):
-        qb, qa, qbs, qas = quote(fair_m[i], sigma[i], inventory, seen_bid[i], seen_ask[i])
+        if edge_m > 0.0 and abs(fair_m[i] - local_m[i]) < edge_m:
+            qb, qa, qbs, qas = NONE, NONE, 0.0, 0.0
+        else:
+            qb, qa, qbs, qas = quote(fair_m[i], sigma[i], inventory, seen_bid[i], seen_ask[i])
         if qb != NONE and qa != NONE and qb >= qa:
             qb = qa = NONE
             rejects += 1

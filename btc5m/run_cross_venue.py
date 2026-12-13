@@ -49,16 +49,19 @@ def load_cfg(path: Path) -> dict:
 
 def coin_specs(cfg: dict, technique: dict) -> list[CoinSpec]:
     c = cfg["coin"]
+    h_grid = technique.get("h_min_grid_usd", c["h_min_grid_usd"])
+    k_grid = technique.get("kappa_grid", c["kappa_grid"])
+    g_grid = technique.get("gamma_grid", c["gamma_grid"])
+    d_grid = technique.get("delta_grid", [c["delta_s"]])
+    min_edge = float(technique.get("min_edge_usd", 0.0))
     out = []
-    for h_min, kappa, gamma in product(
-        c["h_min_grid_usd"], c["kappa_grid"], c["gamma_grid"]
-    ):
-        label = f"{technique['name']}|{technique['fair']}|h{h_min}|k{kappa}|g{gamma}"
+    for h_min, kappa, gamma, delta in product(h_grid, k_grid, g_grid, d_grid):
+        label = f"{technique['name']}|{technique['fair']}|h{h_min}|k{kappa}|g{gamma}|d{delta}"
         out.append(
             CoinSpec(
                 label=label,
                 fair=technique["fair"],
-                delta_s=int(c["delta_s"]),
+                delta_s=int(delta),
                 h_min=float(h_min),
                 kappa=float(kappa),
                 gamma=float(gamma),
@@ -67,20 +70,22 @@ def coin_specs(cfg: dict, technique: dict) -> list[CoinSpec]:
                 tick=float(c["tick"]),
                 bbo_half_usd=float(c["bbo_half_usd"]),
                 maker_fee_bps=float(c["maker_fee_bps"]),
+                min_edge_usd=min_edge if min_edge > 0 else float(h_min) * float(technique.get("min_edge_frac", 0.0)),
             )
         )
     return out
 
 
-def pm_specs(cfg: dict, technique_name: str) -> list[dict]:
+def pm_specs(cfg: dict, technique: dict) -> list[dict]:
     p = cfg["polymarket"]
+    d_grid = technique.get("pm_delta_grid", [p["delta_s"]])
     specs = []
-    for h_min in p["h_min_grid"]:
+    for h_min, delta in product(p["h_min_grid"], d_grid):
         specs.append({
-            "label": f"pm|{technique_name}|h{h_min}",
+            "label": f"pm|{technique['name']}|h{h_min}|d{delta}",
             "model": p["model"],
             "fill_rule": "cautious",
-            "delta_s": int(p["delta_s"]),
+            "delta_s": int(delta),
             "h_min": float(h_min),
             "kappa": float(p["kappa"]),
             "gamma": float(p["gamma"]),
@@ -105,23 +110,31 @@ def run_technique(cfg: dict, technique: dict) -> tuple[pd.DataFrame, pd.DataFram
 
     for _, window in windows.iterrows():
         spot_mid = slice_spot(spot, int(window["start_unix"]), int(window["end_unix"]))
-        perp_mid = None
-        if "binance_perp" in technique.get("venues", []) or technique.get("fair") == "cross_perp":
+        perp_mid = raw = None
+        need_perp = "binance_perp" in technique.get("venues", []) or technique.get("fair") == "cross_perp"
+        if need_perp:
             from eval.cross_venue import load_perp_window
 
             raw = load_perp_window(perp_dir, int(window["start_unix"]), int(window["end_unix"]))
             perp_mid = perp_second_mid(raw, int(window["start_unix"]), int(window["end_unix"]))
+        by_venue = technique.get("fair_by_venue") or {}
         if "binance_spot" in technique.get("venues", []):
             for spec in specs:
-                coin_rows.append(run_spot_day(spot, window, spec, perp_mid))
+                s = spec if "binance_spot" not in by_venue else spec.__class__(**{**spec.__dict__, "fair": by_venue["binance_spot"]})
+                coin_rows.append(run_spot_day(spot, window, s, perp_mid))
         if "binance_perp" in technique.get("venues", []):
             for spec in specs:
-                coin_rows.append(run_perp_day(perp_dir, spot_mid, window, spec))
+                s = spec if "binance_perp" not in by_venue else spec.__class__(**{**spec.__dict__, "fair": by_venue["binance_perp"]})
+                coin_rows.append(run_perp_day(perp_dir, spot_mid, window, s, raw=raw, perp_mid=perp_mid))
 
     coin_summary = summarize_coin_rows(coin_rows)
 
     # Polymarket replay on the same day indices
     pm_summary = pd.DataFrame()
+    if technique.get("skip_pm", False):
+        if len(coin_summary):
+            coin_summary.to_csv(out / f"coin_summary_{technique['name']}.csv", index=False)
+        return coin_summary, pm_summary
     kept = markets.loc[
         ((markets["start_unix"] - markets["start_unix"].min()) // 86400).between(lo, hi)
     ]
@@ -136,7 +149,7 @@ def run_technique(cfg: dict, technique: dict) -> tuple[pd.DataFrame, pd.DataFram
             frame = attach_spot(pm_grid, kept_v, spot, basis, "binance", 1200.0, 1.0, 1.0, 0.0)
             frame["p_market"] = MarketMid(0.005, 0.995).predict(frame).to_numpy()
             frame["dp_market"] = 0.0
-            pm_specs_list = pm_specs(cfg, technique["name"])
+            pm_specs_list = pm_specs(cfg, technique)
             summaries, _, _ = run_specs(
                 frame.loc[frame["slug"].isin(kept_v["slug"])],
                 pm_specs_list,
@@ -169,13 +182,19 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["pilot", "run"])
     parser.add_argument("--config", default="config_cross_venue.yaml")
+    parser.add_argument("--technique", default=None, help="run only this technique name")
     args = parser.parse_args()
     cfg_path = ROOT / args.config
     cfg = load_cfg(cfg_path)
     if args.command == "pilot":
         cfg["window"] = {"day_lo": 0, "day_hi": 1}
     tables = []
-    for tech in cfg["techniques"]:
+    techs = cfg["techniques"]
+    if args.technique:
+        techs = [t for t in techs if t["name"] == args.technique]
+        if not techs:
+            raise SystemExit(f"no technique named {args.technique!r}")
+    for tech in techs:
         coin, pm = run_technique(cfg, tech)
         tables.append(("coin", tech["name"], coin))
         tables.append(("pm", tech["name"], pm))

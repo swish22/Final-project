@@ -138,7 +138,9 @@ def run_coin_window(
     if a is None:
         return {c: 0.0 if c != "seconds" else 0 for c in COIN_SUMMARY_COLS}
     trades = bucket_coin_trades(trades_ts, trades_sell, trades_px, trades_sz, a["t0"], a["n"])
-    summary, _ = replay_coin(a, trades, make_quoter(spec), spec.maker_fee_bps)
+    summary, _ = replay_coin(
+        a, trades, make_quoter(spec), spec.maker_fee_bps, min_edge_usd=spec.min_edge_usd
+    )
     summary["venue"] = venue
     return summary
 
@@ -156,10 +158,12 @@ def run_spot_day(spot: Spot, window, spec: CoinSpec, perp_mid: pd.DataFrame | No
     return out
 
 
-def run_perp_day(perp_dir: Path, spot_mid: pd.DataFrame | None, window, spec: CoinSpec) -> dict:
+def run_perp_day(perp_dir: Path, spot_mid: pd.DataFrame | None, window, spec: CoinSpec,
+                 raw: pd.DataFrame | None = None, perp_mid: pd.DataFrame | None = None) -> dict:
     start, end = int(window["start_unix"]), int(window["end_unix"])
-    raw = load_perp_window(perp_dir, start, end)
-    f = perp_second_mid(raw, start, end)
+    if raw is None:
+        raw = load_perp_window(perp_dir, start, end)
+    f = perp_mid if perp_mid is not None else perp_second_mid(raw, start, end)
     fair = f["mid"].to_numpy(dtype=float)
     if spec.fair == "cross_spot" and spot_mid is not None and len(spot_mid):
         fair = align_fair(f, spot_mid, spec.delta_s)
