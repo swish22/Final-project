@@ -2,6 +2,7 @@
 paths:
   index: ../bitcoin4_5_first17d_urls_and_format/bitcoin4_first17d_index.csv
   parquet_dir: data/parquet
+  binance_um_perp_dir: data/binance_um_perp
   output_dir: output/final
 sample:
   per_day: null
