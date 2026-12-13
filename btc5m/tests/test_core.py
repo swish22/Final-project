@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from common import assign_split, block_bootstrap
 from grid import Spot, attach_spot, basis_table, ewma_sigma, fit_basis, market_pm_grid, market_spot_table
 from mm.queue_fill import INF_QUEUE, apply_trade, end_of_second, queue_ahead, visible_size
+from mm.continuous_quoter import CoinQuoter, NONE
 from mm.quoter import Quoter
 from mm.replay import bucket_trades, replay_market
 from mm.taker import Panel, max_position, simulate
@@ -98,6 +99,15 @@ def test_quoter_skews_against_inventory_and_widens_with_volatility():
     slow = Quoter(h_min=0.02, kappa=4.0, gamma=0.0, size=10, inv_cap=100, tau_stop=0, delta_s=3)
     bid, ask, _, _ = slow.quote(0.5, 1e-4, 100, 0, book)
     assert (bid, ask) == (0.39, 0.61)
+
+
+def test_coin_quoter_ticks_in_mills():
+    q = CoinQuoter(h_min=10.0, kappa=0.0, gamma=0.0, size=0.01, inv_cap=0.1, delta_s=0, tick=0.10)
+    fair_m = int(round(64_132.15 * 1000))
+    bid, ask, bs, a_s = q.quote_mills(fair_m, 1e-4, 0.0, NONE, NONE)
+    assert bid == int(round(64_122.1 * 1000))
+    assert ask == int(round(64_142.2 * 1000))
+    assert bs == 0.01 and a_s == 0.01
 
 
 # ---------------------------------------------------------------- queue rules (prices in tenths of a cent)
