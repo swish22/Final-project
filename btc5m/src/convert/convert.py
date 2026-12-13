@@ -60,7 +60,7 @@ WINNER = {0: "up", 1: "down", 254: "none", 255: "forfeit"}
 VENUES = {0: "binance", 1: "coinbase"}
 
 
-def fetch(url, tries=4):
+def fetch(url, tries=8):
     for attempt in range(1, tries + 1):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
@@ -69,7 +69,8 @@ def fetch(url, tries=4):
         except Exception:
             if attempt == tries:
                 raise
-            time.sleep(5 * attempt)
+            # Back off harder on flaky capture hosts (connection resets).
+            time.sleep(min(60, 5 * (2 ** (attempt - 1))))
 
 
 def decode(raw):
