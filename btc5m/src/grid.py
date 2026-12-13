@@ -111,7 +111,7 @@ def build_spot(parquet_dir, markets):
     or last (partial) second.
     """
     root = Path(parquet_dir) / "btc_1s"
-    cols = ["sec", "binance_mid", "coinbase_mid", "binance_signed_vol"]
+    cols = ["sec", "binance_mid", "coinbase_mid", "binance_signed_vol", "binance_last"]
     frames = []
     for slug, start, end in markets[["slug", "start_unix", "end_unix"]].itertuples(index=False):
         path = root / f"{slug}.parquet"

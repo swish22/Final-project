@@ -1,0 +1,83 @@
+paths:
+  index: ../bitcoin4_5_first17d_urls_and_format/bitcoin4_first17d_index.csv
+  parquet_dir: data/parquet
+  binance_um_perp_dir: data/binance_um_perp
+  output_dir: output/cross_venue
+workers: 6
+window:
+  day_lo: 0
+  day_hi: 1
+coin:
+  tick: 0.10
+  bbo_half_usd: 0.50
+  maker_fee_bps: 2.0
+  size: 0.01
+  inv_cap: 0.10
+  delta_s: 0
+  h_min_grid_usd:
+  - 10.0
+  kappa_grid:
+  - 0.0
+  gamma_grid:
+  - 0.0
+techniques:
+- name: cross_perp_to_spot
+  fair: cross_perp
+  skip_pm: true
+  venues:
+  - binance_spot
+  h_min_grid_usd:
+  - 10.0
+  - 20.0
+- name: cross_spot_to_perp
+  fair: cross_spot
+  skip_pm: true
+  venues:
+  - binance_perp
+  h_min_grid_usd:
+  - 10.0
+  - 20.0
+- name: lag_sweep
+  fair: local_mid
+  skip_pm: false
+  venues:
+  - binance_spot
+  - binance_perp
+  delta_grid:
+  - 0
+  - 1
+  - 2
+  pm_delta_grid:
+  - 0
+  - 1
+  - 2
+- name: selective_quote
+  fair: cross_perp
+  skip_pm: true
+  min_edge_frac: 1.0
+  fair_by_venue:
+    binance_spot: cross_perp
+    binance_perp: cross_spot
+  venues:
+  - binance_spot
+  - binance_perp
+- name: inventory_skew
+  fair: local_mid
+  skip_pm: true
+  venues:
+  - binance_perp
+  gamma_grid:
+  - 0.0
+  - 10.0
+  - 50.0
+  - 100.0
+polymarket:
+  model: market
+  h_min_grid:
+  - 0.01
+  size: 10
+  inv_cap: 100
+  delta_s: 0
+  tau_stop: 5
+  gamma: 0.0
+  kappa: 0.0
